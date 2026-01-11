@@ -1,0 +1,17 @@
+[
+    {
+        "asset": "BTC",
+        "decimals": 8,
+        "description": "Bitcoin"
+    },
+    {
+        "asset": "ETH",
+        "decimals": 18,
+        "description": "Ethereum"
+    },
+    {
+        "asset": "USDC",
+        "decimals": 6,
+        "description": "USD Coin"
+    }
+]
