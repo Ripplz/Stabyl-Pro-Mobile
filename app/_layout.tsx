@@ -13,6 +13,8 @@ import { SQLiteProvider } from 'expo-sqlite';
 import { createTables } from '../db/schema';
 import { seedDatabase } from '../services/SeedService';
 
+import Toast from 'react-native-toast-message';
+
 export default function RootLayout() {
   const colorScheme = useColorScheme();
 
@@ -24,9 +26,11 @@ export default function RootLayout() {
       <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+          <Stack.Screen name="market/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="+not-found" />
         </Stack>
         <StatusBar style="auto" />
+        <Toast />
       </ThemeProvider>
     </SQLiteProvider>
   );

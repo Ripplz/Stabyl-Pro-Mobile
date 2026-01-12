@@ -1,98 +1,134 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { IconSymbol } from '@/components/ui/icon-symbol';
+import { useRouter } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
+import { useCallback, useEffect, useState } from 'react';
+import { FlatList, StyleSheet, TouchableOpacity, View } from 'react-native';
 
 import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import { StreamEngine } from '@/services/StreamEngine';
+import { useMarketStore } from '@/store/marketStore';
 
-export default function HomeScreen() {
+interface Market {
+  marketId: string;
+  base: string;
+  quote: string;
+  initialLastPrice: number;
+  initialChange24h: number;
+  isFavourite: number;
+}
+
+const MarketItem = ({ market, onToggleFav }: { market: Market; onToggleFav: (id: string, current: number) => void }) => {
+  const router = useRouter();
+  const liveData = useMarketStore(state => state.tickers[market.marketId]);
+
+  // Fallback to initial if no live update yet
+  const price = liveData?.lastPrice ?? market.initialLastPrice;
+  const change = market.initialChange24h;
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
+    <TouchableOpacity
+      style={styles.itemContainer}
+      onPress={() => router.push(`/market/${market.marketId}`)}
+    >
+      <View style={styles.left}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TouchableOpacity onPress={(e) => { e.stopPropagation(); onToggleFav(market.marketId, market.isFavourite); }}>
+            <IconSymbol
+              name={market.isFavourite ? 'star.fill' : 'star'}
+              size={20}
+              color={market.isFavourite ? '#FFD700' : '#666'}
             />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+          </TouchableOpacity>
+          <ThemedText type="defaultSemiBold">{market.base}/{market.quote}</ThemedText>
+        </View>
+        <ThemedText style={styles.subtext}>Vol: 1.2M</ThemedText>
+      </View>
+      <View style={styles.right}>
+        <ThemedText type="defaultSemiBold">{price.toFixed(2)}</ThemedText>
+        <ThemedText style={{ color: change >= 0 ? 'green' : 'red' }}>
+          {change > 0 ? '+' : ''}{change.toFixed(2)}%
+        </ThemedText>
+      </View>
+    </TouchableOpacity>
+  );
+};
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+export default function MarketsScreen() {
+  const db = useSQLiteContext();
+  const [markets, setMarkets] = useState<Market[]>([]);
+
+  const loadMarkets = useCallback(() => {
+    db.getAllAsync<Market>('SELECT * FROM markets ORDER BY isFavourite DESC, marketId ASC').then(setMarkets);
+  }, [db]);
+
+  useEffect(() => {
+    // Init Stream Engine in background if not already
+    const engine = StreamEngine.getInstance();
+    engine.setDatabase(db);
+    if (!engine.hasEvents) {
+      engine.loadStream();
+    }
+
+    loadMarkets();
+  }, [db, loadMarkets]);
+
+  const toggleFavourite = async (marketId: string, currentStatus: number) => {
+    const newStatus = currentStatus === 1 ? 0 : 1;
+    await db.runAsync('UPDATE markets SET isFavourite = ? WHERE marketId = ?', newStatus, marketId);
+    loadMarkets();
+  };
+
+  return (
+    <ThemedView style={styles.container}>
+      <View style={styles.header}>
+        <ThemedText type="title">Markets</ThemedText>
+        <HelloWave />
+      </View>
+
+      <FlatList
+        data={markets}
+        keyExtractor={item => item.marketId}
+        renderItem={({ item }) => <MarketItem market={item} onToggleFav={toggleFavourite} />}
+        contentContainerStyle={styles.listContent}
+      />
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
+  container: {
+    flex: 1,
+    paddingTop: 60,
+  },
+  header: {
+    paddingHorizontal: 20,
+    marginBottom: 20,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  listContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 40,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  itemContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#333',
   },
+  left: {
+    gap: 4,
+  },
+  right: {
+    alignItems: 'flex-end',
+    gap: 4,
+  },
+  subtext: {
+    fontSize: 12,
+    opacity: 0.6,
+  }
 });
